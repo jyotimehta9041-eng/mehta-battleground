@@ -1,4 +1,4 @@
-// MEHTA BATTLEGROUND - Step 3: असली मल्टीप्लेयर
+// MEHTA BATTLEGROUND - Step 4: लॉबी और कमरे
 
 const canvas = document.getElementById('game');
 const hud = document.getElementById('hud');
@@ -107,7 +107,7 @@ treePositions.forEach((t, i) => {
 scene.add(trunks);
 scene.add(leaves);
 
-// ---------- नाम का लेबल (खिलाड़ी के ऊपर) ----------
+// ---------- नाम का लेबल ----------
 function makeLabel(text) {
   const c = document.createElement('canvas');
   c.width = 256;
@@ -154,10 +154,21 @@ function makePlayer(color, name) {
   return g;
 }
 
-// ---------- मेरा खिलाड़ी और दूसरे खिलाड़ी ----------
+// ---------- स्थिति ----------
 let myId = null;
-let me = null;
+let myName = '';
+let playing = false;
+let player = null;
+let currentLobby = null;
 const others = {};
+
+function clearWorldPlayers() {
+  if (player) { scene.remove(player); player = null; }
+  for (const id in others) {
+    scene.remove(others[id].mesh);
+    delete others[id];
+  }
+}
 
 function addOther(p) {
   if (others[p.id] || p.id === myId) return;
@@ -174,30 +185,146 @@ function removeOther(id) {
   delete others[id];
 }
 
-// ---------- सर्वर कनेक्शन ----------
-const socket = io();
-let count = 1;
+// ---------- लॉबी के हिस्से ----------
+const lobbyEl = document.getElementById('lobby');
+const menuPanel = document.getElementById('menuPanel');
+const roomPanel = document.getElementById('roomPanel');
+const nameInput = document.getElementById('nameInput');
+const codeInput = document.getElementById('codeInput');
+const errEl = document.getElementById('err');
+const err2El = document.getElementById('err2');
+const roomCodeEl = document.getElementById('roomCode');
+const plistEl = document.getElementById('plist');
+const roomInfoEl = document.getElementById('roomInfo');
+const startBtn = document.getElementById('startBtn');
+const joyZone = document.getElementById('joyZone');
 
-function updateHud() {
-  hud.textContent = (me ? me.name + ' | ' : '') + 'Players online: ' + count;
+try {
+  nameInput.value = localStorage.getItem('mbName') || '';
+} catch (e) {}
+
+function showMenu() {
+  menuPanel.style.display = 'block';
+  roomPanel.style.display = 'none';
+  lobbyEl.style.display = 'flex';
+  joyZone.style.display = 'none';
+  hud.style.display = 'none';
 }
 
-socket.on('connect', () => { hud.textContent = 'Connected'; });
-socket.on('disconnect', () => { hud.textContent = 'Disconnected...'; });
-socket.on('full', () => { hud.textContent = 'Room full (10 players)'; });
+function showRoom() {
+  menuPanel.style.display = 'none';
+  roomPanel.style.display = 'block';
+  lobbyEl.style.display = 'flex';
+}
 
-socket.on('init', (data) => {
-  myId = data.id;
-  const mine = data.players[myId];
-  me = { name: mine.name };
-  player.add(makeLabel(mine.name));
-  player.children[0].material.color.setHex(mine.color);
-  player.position.set(mine.x, 0, mine.z);
-  for (const id in data.players) addOther(data.players[id]);
-  updateHud();
+function showError(msg) {
+  errEl.textContent = msg;
+  err2El.textContent = msg;
+}
+
+function readName() {
+  const n = nameInput.value.trim();
+  try { localStorage.setItem('mbName', n); } catch (e) {}
+  return n;
+}
+
+function renderLobby(lobby) {
+  currentLobby = lobby;
+  roomCodeEl.textContent = lobby.code;
+  plistEl.innerHTML = '';
+  lobby.players.forEach((p) => {
+    const row = document.createElement('div');
+    const dot = document.createElement('span');
+    dot.className = 'dot';
+    dot.style.background = '#' + ('000000' + p.color.toString(16)).slice(-6);
+    row.appendChild(dot);
+    let label = p.name;
+    if (p.id === lobby.hostId) label += ' (मालिक)';
+    if (p.id === myId) label += ' (तुम)';
+    row.appendChild(document.createTextNode(label));
+    plistEl.appendChild(row);
+  });
+  roomInfoEl.textContent = lobby.players.length + ' / ' + lobby.max +
+    ' खिलाड़ी  |  शुरू करने के लिए कम से कम ' + lobby.min + ' चाहिए';
+  const isHost = lobby.hostId === myId;
+  startBtn.style.display = isHost ? 'inline-block' : 'none';
+  if (isHost && lobby.players.length < lobby.min) {
+    startBtn.classList.add('off');
+  } else {
+    startBtn.classList.remove('off');
+  }
+}
+
+document.getElementById('createBtn').addEventListener('click', () => {
+  errEl.textContent = '';
+  socket.emit('createRoom', { name: readName() });
 });
 
-socket.on('playerJoined', (p) => { addOther(p); });
+document.getElementById('joinBtn').addEventListener('click', () => {
+  errEl.textContent = '';
+  const code = codeInput.value.trim().toUpperCase();
+  if (code.length !== 4) {
+    errEl.textContent = '4 अक्षर का कोड डालो।';
+    return;
+  }
+  socket.emit('joinRoom', { name: readName(), code: code });
+});
+
+startBtn.addEventListener('click', () => {
+  err2El.textContent = '';
+  socket.emit('startGame');
+});
+
+document.getElementById('leaveBtn').addEventListener('click', () => {
+  socket.emit('leaveRoom');
+  playing = false;
+  clearWorldPlayers();
+  currentLobby = null;
+  showMenu();
+});
+
+// ---------- सर्वर कनेक्शन ----------
+const socket = io();
+
+socket.on('connect', () => { hud.textContent = 'Connected'; });
+socket.on('disconnect', () => {
+  hud.textContent = 'Disconnected...';
+  playing = false;
+  clearWorldPlayers();
+  showMenu();
+  errEl.textContent = 'कनेक्शन टूट गया। दोबारा कोशिश करो।';
+});
+
+socket.on('errorMsg', (msg) => { showError(msg); });
+
+socket.on('roomJoined', (data) => {
+  myId = data.id;
+  showRoom();
+  renderLobby(data.lobby);
+});
+
+socket.on('lobbyUpdate', (lobby) => {
+  renderLobby(lobby);
+  if (playing) {
+    hud.textContent = myName + ' | खिलाड़ी: ' + lobby.players.length;
+  }
+});
+
+socket.on('gameStarted', (data) => {
+  clearWorldPlayers();
+  const mine = data.players[myId];
+  if (!mine) return;
+  myName = mine.name;
+  player = makePlayer(mine.color, mine.name);
+  player.position.set(mine.x, 0, mine.z);
+  scene.add(player);
+  for (const id in data.players) addOther(data.players[id]);
+  playing = true;
+  lobbyEl.style.display = 'none';
+  joyZone.style.display = 'block';
+  hud.style.display = 'block';
+  hud.textContent = myName + ' | खिलाड़ी: ' + Object.keys(data.players).length;
+});
 
 socket.on('playerMoved', (d) => {
   const o = others[d.id];
@@ -208,18 +335,6 @@ socket.on('playerMoved', (d) => {
 });
 
 socket.on('playerLeft', (id) => { removeOther(id); });
-
-socket.on('playerCount', (n) => {
-  count = n;
-  updateHud();
-});
-
-// ---------- मेरा खिलाड़ी ----------
-const player = makePlayer(0xff8c00, '');
-// खाली लेबल हटाओ (असली नाम init पर लगेगा)
-player.remove(player.children[player.children.length - 1]);
-player.position.set(0, 0, 5);
-scene.add(player);
 
 // ---------- जॉयस्टिक (टच) ----------
 const zone = document.getElementById('joyZone');
@@ -275,45 +390,49 @@ function loop(now) {
   const dt = Math.min((now - last) / 1000, 0.05);
   last = now;
 
-  const vx = joy.x * SPEED;
-  const vz = -joy.y * SPEED;
-  const nx = player.position.x + vx * dt;
-  const nz = player.position.z + vz * dt;
-  if (!nearBuilding(nx, player.position.z, 0.5)) player.position.x = nx;
-  if (!nearBuilding(player.position.x, nz, 0.5)) player.position.z = nz;
-  player.position.x = Math.max(-190, Math.min(190, player.position.x));
-  player.position.z = Math.max(-190, Math.min(190, player.position.z));
+  if (playing && player) {
+    const vx = joy.x * SPEED;
+    const vz = -joy.y * SPEED;
+    const nx = player.position.x + vx * dt;
+    const nz = player.position.z + vz * dt;
+    if (!nearBuilding(nx, player.position.z, 0.5)) player.position.x = nx;
+    if (!nearBuilding(player.position.x, nz, 0.5)) player.position.z = nz;
+    player.position.x = Math.max(-190, Math.min(190, player.position.x));
+    player.position.z = Math.max(-190, Math.min(190, player.position.z));
 
-  if (Math.abs(vx) + Math.abs(vz) > 0.1) {
-    player.rotation.y = Math.atan2(vx, vz);
+    if (Math.abs(vx) + Math.abs(vz) > 0.1) {
+      player.rotation.y = Math.atan2(vx, vz);
+    }
+
+    if (now - lastSend > 66) {
+      lastSend = now;
+      socket.emit('move', {
+        x: player.position.x,
+        z: player.position.z,
+        ry: player.rotation.y
+      });
+    }
+
+    const k = 1 - Math.pow(0.0005, dt);
+    for (const id in others) {
+      const o = others[id];
+      o.mesh.position.x += (o.tx - o.mesh.position.x) * k;
+      o.mesh.position.z += (o.tz - o.mesh.position.z) * k;
+      let diff = o.try_ - o.mesh.rotation.y;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      o.mesh.rotation.y += diff * k;
+    }
+
+    const target = new THREE.Vector3(player.position.x, 6, player.position.z + 10);
+    camera.position.lerp(target, 1 - Math.pow(0.001, dt));
+    camera.lookAt(player.position.x, 1.5, player.position.z);
+  } else {
+    // लॉबी के पीछे दुनिया की धीमी झलक
+    const a = now / 8000;
+    camera.position.set(Math.sin(a) * 40, 14, Math.cos(a) * 40);
+    camera.lookAt(0, 2, 0);
   }
-
-  // अपनी जगह सर्वर को भेजो (सेकंड में लगभग 15 बार)
-  if (myId && now - lastSend > 66) {
-    lastSend = now;
-    socket.emit('move', {
-      x: player.position.x,
-      z: player.position.z,
-      ry: player.rotation.y
-    });
-  }
-
-  // दूसरे खिलाड़ियों को धीरे-धीरे उनकी जगह तक ले जाओ
-  const k = 1 - Math.pow(0.0005, dt);
-  for (const id in others) {
-    const o = others[id];
-    o.mesh.position.x += (o.tx - o.mesh.position.x) * k;
-    o.mesh.position.z += (o.tz - o.mesh.position.z) * k;
-    let diff = o.try_ - o.mesh.rotation.y;
-    while (diff > Math.PI) diff -= Math.PI * 2;
-    while (diff < -Math.PI) diff += Math.PI * 2;
-    o.mesh.rotation.y += diff * k;
-  }
-
-  // पीछे से follow करने वाला कैमरा
-  const target = new THREE.Vector3(player.position.x, 6, player.position.z + 10);
-  camera.position.lerp(target, 1 - Math.pow(0.001, dt));
-  camera.lookAt(player.position.x, 1.5, player.position.z);
 
   renderer.render(scene, camera);
 }
@@ -324,3 +443,5 @@ window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
 });
+
+showMenu();
