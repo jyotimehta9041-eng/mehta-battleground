@@ -1,13 +1,7 @@
-// MEHTA BATTLEGROUND - Step 2: 3D दुनिया + third-person खिलाड़ी
+// MEHTA BATTLEGROUND - Step 3: असली मल्टीप्लेयर
 
 const canvas = document.getElementById('game');
 const hud = document.getElementById('hud');
-
-// ---------- सर्वर कनेक्शन (Step 1 जैसा) ----------
-const socket = io();
-socket.on('connect', () => { hud.textContent = 'Connected'; });
-socket.on('playerCount', (n) => { hud.textContent = 'Players online: ' + n; });
-socket.on('disconnect', () => { hud.textContent = 'Disconnected...'; });
 
 // ---------- रेंडरर, सीन, कैमरा ----------
 const renderer = new THREE.WebGLRenderer({ canvas: canvas, antialias: false });
@@ -83,9 +77,9 @@ const treePositions = [];
 while (treePositions.length < 90) {
   const x = (rand() - 0.5) * 360;
   const z = (rand() - 0.5) * 360;
-  if (Math.abs(x) < 7) continue;                 // सड़क पर नहीं
-  if (Math.hypot(x, z) < 10) continue;           // शुरुआती जगह खाली
-  if (nearBuilding(x, z, 4)) continue;           // इमारत के पास नहीं
+  if (Math.abs(x) < 7) continue;
+  if (Math.hypot(x, z) < 10) continue;
+  if (nearBuilding(x, z, 4)) continue;
   treePositions.push({ x: x, z: z, s: 0.8 + rand() * 0.8 });
 }
 
@@ -113,26 +107,117 @@ treePositions.forEach((t, i) => {
 scene.add(trunks);
 scene.add(leaves);
 
-// ---------- खिलाड़ी ----------
-const player = new THREE.Group();
-const body = new THREE.Mesh(
-  new THREE.CylinderGeometry(0.4, 0.4, 1.8, 8),
-  new THREE.MeshLambertMaterial({ color: 0xff8c00 })
-);
-body.position.y = 0.9;
-player.add(body);
-const head = new THREE.Mesh(
-  new THREE.SphereGeometry(0.3, 8, 8),
-  new THREE.MeshLambertMaterial({ color: 0xffd7a8 })
-);
-head.position.y = 2.1;
-player.add(head);
-const nose = new THREE.Mesh(
-  new THREE.BoxGeometry(0.2, 0.2, 0.3),
-  new THREE.MeshLambertMaterial({ color: 0x222222 })
-);
-nose.position.set(0, 1.5, 0.45); // आगे की दिशा दिखाता है
-player.add(nose);
+// ---------- नाम का लेबल (खिलाड़ी के ऊपर) ----------
+function makeLabel(text) {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 64;
+  const g = c.getContext('2d');
+  g.fillStyle = 'rgba(0,0,0,0.55)';
+  g.fillRect(0, 0, 256, 64);
+  g.fillStyle = '#ffffff';
+  g.font = 'bold 36px sans-serif';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText(text, 128, 34);
+  const sprite = new THREE.Sprite(
+    new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), depthTest: false })
+  );
+  sprite.scale.set(2.4, 0.6, 1);
+  sprite.position.y = 3;
+  sprite.renderOrder = 10;
+  return sprite;
+}
+
+// ---------- खिलाड़ी बनाने का function ----------
+function makePlayer(color, name) {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.4, 0.4, 1.8, 8),
+    new THREE.MeshLambertMaterial({ color: color })
+  );
+  body.position.y = 0.9;
+  g.add(body);
+  const head = new THREE.Mesh(
+    new THREE.SphereGeometry(0.3, 8, 8),
+    new THREE.MeshLambertMaterial({ color: 0xffd7a8 })
+  );
+  head.position.y = 2.1;
+  g.add(head);
+  const nose = new THREE.Mesh(
+    new THREE.BoxGeometry(0.2, 0.2, 0.3),
+    new THREE.MeshLambertMaterial({ color: 0x222222 })
+  );
+  nose.position.set(0, 1.5, 0.45);
+  g.add(nose);
+  g.add(makeLabel(name));
+  return g;
+}
+
+// ---------- मेरा खिलाड़ी और दूसरे खिलाड़ी ----------
+let myId = null;
+let me = null;
+const others = {};
+
+function addOther(p) {
+  if (others[p.id] || p.id === myId) return;
+  const mesh = makePlayer(p.color, p.name);
+  mesh.position.set(p.x, 0, p.z);
+  mesh.rotation.y = p.ry || 0;
+  scene.add(mesh);
+  others[p.id] = { mesh: mesh, tx: p.x, tz: p.z, try_: p.ry || 0 };
+}
+
+function removeOther(id) {
+  if (!others[id]) return;
+  scene.remove(others[id].mesh);
+  delete others[id];
+}
+
+// ---------- सर्वर कनेक्शन ----------
+const socket = io();
+let count = 1;
+
+function updateHud() {
+  hud.textContent = (me ? me.name + ' | ' : '') + 'Players online: ' + count;
+}
+
+socket.on('connect', () => { hud.textContent = 'Connected'; });
+socket.on('disconnect', () => { hud.textContent = 'Disconnected...'; });
+socket.on('full', () => { hud.textContent = 'Room full (10 players)'; });
+
+socket.on('init', (data) => {
+  myId = data.id;
+  const mine = data.players[myId];
+  me = { name: mine.name };
+  player.add(makeLabel(mine.name));
+  player.children[0].material.color.setHex(mine.color);
+  player.position.set(mine.x, 0, mine.z);
+  for (const id in data.players) addOther(data.players[id]);
+  updateHud();
+});
+
+socket.on('playerJoined', (p) => { addOther(p); });
+
+socket.on('playerMoved', (d) => {
+  const o = others[d.id];
+  if (!o) return;
+  o.tx = d.x;
+  o.tz = d.z;
+  o.try_ = d.ry;
+});
+
+socket.on('playerLeft', (id) => { removeOther(id); });
+
+socket.on('playerCount', (n) => {
+  count = n;
+  updateHud();
+});
+
+// ---------- मेरा खिलाड़ी ----------
+const player = makePlayer(0xff8c00, '');
+// खाली लेबल हटाओ (असली नाम init पर लगेगा)
+player.remove(player.children[player.children.length - 1]);
 player.position.set(0, 0, 5);
 scene.add(player);
 
@@ -153,7 +238,7 @@ function setJoy(t) {
   if (d > JOY_R) { dx = dx / d * JOY_R; dy = dy / d * JOY_R; }
   knob.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
   joy.x = dx / JOY_R;
-  joy.y = -dy / JOY_R; // ऊपर = आगे
+  joy.y = -dy / JOY_R;
 }
 function endJoy(e) {
   for (const t of e.changedTouches) {
@@ -183,13 +268,13 @@ zone.addEventListener('touchcancel', endJoy);
 // ---------- मुख्य लूप ----------
 const SPEED = 7;
 let last = performance.now();
+let lastSend = 0;
 
 function loop(now) {
   requestAnimationFrame(loop);
   const dt = Math.min((now - last) / 1000, 0.05);
   last = now;
 
-  // चलना (कैमरा हमेशा -z की तरफ देखता है)
   const vx = joy.x * SPEED;
   const vz = -joy.y * SPEED;
   const nx = player.position.x + vx * dt;
@@ -201,6 +286,28 @@ function loop(now) {
 
   if (Math.abs(vx) + Math.abs(vz) > 0.1) {
     player.rotation.y = Math.atan2(vx, vz);
+  }
+
+  // अपनी जगह सर्वर को भेजो (सेकंड में लगभग 15 बार)
+  if (myId && now - lastSend > 66) {
+    lastSend = now;
+    socket.emit('move', {
+      x: player.position.x,
+      z: player.position.z,
+      ry: player.rotation.y
+    });
+  }
+
+  // दूसरे खिलाड़ियों को धीरे-धीरे उनकी जगह तक ले जाओ
+  const k = 1 - Math.pow(0.0005, dt);
+  for (const id in others) {
+    const o = others[id];
+    o.mesh.position.x += (o.tx - o.mesh.position.x) * k;
+    o.mesh.position.z += (o.tz - o.mesh.position.z) * k;
+    let diff = o.try_ - o.mesh.rotation.y;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    o.mesh.rotation.y += diff * k;
   }
 
   // पीछे से follow करने वाला कैमरा
