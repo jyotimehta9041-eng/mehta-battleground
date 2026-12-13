@@ -2,7 +2,9 @@
 <html lang="hi">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
   <title>MEHTA BATTLEGROUND</title>
   <style>
     html, body {
@@ -26,27 +28,44 @@
     }
     #hud {
       position: fixed;
-      top: 10px;
-      left: 10px;
+      top: 8px;
+      left: 8px;
       color: #fff;
-      font: bold 16px sans-serif;
+      font: bold 14px sans-serif;
       background: rgba(0, 0, 0, 0.5);
-      padding: 6px 10px;
+      padding: 5px 9px;
       border-radius: 6px;
       z-index: 5;
+      max-width: 55%;
     }
     #title {
       position: fixed;
-      top: 10px;
-      right: 10px;
-      color: #ffb300;
-      font: bold 14px sans-serif;
+      bottom: 8px;
+      right: 70px;
+      color: rgba(255, 179, 0, 0.8);
+      font: bold 12px sans-serif;
       z-index: 5;
+      pointer-events: none;
+    }
+    #fsBtn {
+      position: fixed;
+      top: 8px;
+      right: 8px;
+      width: 44px;
+      height: 44px;
+      border-radius: 8px;
+      border: 2px solid rgba(255, 255, 255, 0.5);
+      background: rgba(0, 0, 0, 0.45);
+      color: #fff;
+      font-size: 24px;
+      line-height: 40px;
+      text-align: center;
+      z-index: 6;
     }
     #joyZone {
       position: fixed;
-      left: 25px;
-      bottom: 35px;
+      left: 35px;
+      bottom: 25px;
       width: 150px;
       height: 150px;
       border-radius: 50%;
@@ -64,16 +83,67 @@
       background: rgba(255, 179, 0, 0.8);
       pointer-events: none;
     }
+    #rotateMsg {
+      display: none;
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      background: #111;
+      color: #ffb300;
+      font: bold 22px sans-serif;
+      text-align: center;
+      z-index: 100;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+    #rotateMsg .ph {
+      font-size: 60px;
+      margin-bottom: 16px;
+    }
+    @media (orientation: portrait) {
+      #rotateMsg { display: flex; }
+    }
+    @media (orientation: landscape) and (max-height: 500px) {
+      #joyZone { width: 130px; height: 130px; left: 30px; bottom: 15px; }
+      #joyKnob { left: 40px; top: 40px; }
+    }
   </style>
 </head>
 <body>
   <canvas id="game"></canvas>
   <div id="hud">Connecting...</div>
   <div id="title">MEHTA BATTLEGROUND</div>
+  <div id="fsBtn">⛶</div>
   <div id="joyZone"><div id="joyKnob"></div></div>
+  <div id="rotateMsg">
+    <div class="ph">📱↻</div>
+    <div>फोन को आड़ा करो</div>
+    <div style="font-size:15px;margin-top:10px;color:#fff;">Rotate your phone</div>
+  </div>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="/socket.io/socket.io.js"></script>
+  <script>
+    // फुल-स्क्रीन बटन और आड़ी स्क्रीन लॉक
+    document.getElementById('fsBtn').addEventListener('click', function () {
+      var el = document.documentElement;
+      var req = el.requestFullscreen || el.webkitRequestFullscreen;
+      if (document.fullscreenElement) {
+        document.exitFullscreen();
+        return;
+      }
+      if (req) {
+        req.call(el).then(function () {
+          if (screen.orientation && screen.orientation.lock) {
+            screen.orientation.lock('landscape').catch(function () {});
+          }
+        }).catch(function () {});
+      }
+    });
+  </script>
   <script src="main.js"></script>
 </body>
   </html>
