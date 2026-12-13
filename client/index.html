@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MEHTA BATTLEGROUND</title>
+  <style>
+    body {
+      margin: 0;
+      background: #111;
+      color: #fff;
+      font-family: sans-serif;
+      text-align: center;
+      padding-top: 80px;
+    }
+    h1 { color: #ffb300; }
+    #status { font-size: 22px; margin-top: 30px; }
+  </style>
+</head>
+<body>
+  <h1>MEHTA BATTLEGROUND</h1>
+  <p id="status">Connecting...</p>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const statusEl = document.getElementById('status');
+    const socket = io();
+
+    socket.on('connect', () => {
+      statusEl.textContent = 'Connected!';
+    });
+
+    socket.on('playerCount', (n) => {
+      statusEl.textContent = 'Players online: ' + n;
+    });
+
+    socket.on('disconnect', () => {
+      statusEl.textContent = 'Disconnected. Reconnecting...';
+    });
+  </script>
+</body>
+  </html>
