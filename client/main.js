@@ -1,4 +1,4 @@
-// MEHTA BATTLEGROUND - Step 4.6: कैमरा घुमाना (दायाँ अंगूठा) + मिनी-मैप
+// MEHTA BATTLEGROUND - Step 4.7: कैमरा घुमाना + मिनी-मैप (तीर सुधार)
 
 const canvas = document.getElementById('game');
 const hud = document.getElementById('hud');
@@ -163,8 +163,8 @@ let currentLobby = null;
 const others = {};
 
 // कैमरे की दिशा
-let camYaw = 0;          // बाएँ-दाएँ घुमाव
-let camPitch = 0.45;     // ऊपर-नीचे झुकाव
+let camYaw = 0;
+let camPitch = 0.45;
 const CAM_DIST = 10;
 const LOOK_SENS = 0.006; // घूमने की संवेदनशीलता: बड़ा नंबर = तेज़ घूमना
 
@@ -202,13 +202,11 @@ function hexCss(n) {
   return '#' + ('000000' + n.toString(16)).slice(-6);
 }
 
-// दुनिया की जगह -> नक्शे की जगह (कैमरे की दिशा के साथ घूमता है)
 function toMap(wx, wz) {
   const dx = wx - player.position.x;
   const dz = wz - player.position.z;
   const s = Math.sin(camYaw);
   const c = Math.cos(camYaw);
-  // कैमरे के हिसाब से: right और forward
   const right = dx * c - dz * s;
   const fwd = -(dx * s + dz * c);
   return {
@@ -231,7 +229,6 @@ function drawMiniMap() {
   c.fillStyle = 'rgba(70, 130, 60, 0.85)';
   c.fillRect(0, 0, MAP_SIZE, MAP_SIZE);
 
-  // सड़क (x = -4 से 4, z की पूरी लंबाई)
   const a = toMap(-4, -200);
   const b = toMap(4, -200);
   const d = toMap(-4, 200);
@@ -245,7 +242,6 @@ function drawMiniMap() {
   c.closePath();
   c.fill();
 
-  // इमारतें (घूमे हुए चौकोर)
   buildings.forEach((bd) => {
     const p1 = toMap(bd.x - bd.w / 2, bd.z - bd.d / 2);
     const p2 = toMap(bd.x + bd.w / 2, bd.z - bd.d / 2);
@@ -261,7 +257,6 @@ function drawMiniMap() {
     c.fill();
   });
 
-  // बाकी खिलाड़ी
   for (const id in others) {
     const o = others[id];
     const p = toMap(o.mesh.position.x, o.mesh.position.z);
@@ -278,7 +273,7 @@ function drawMiniMap() {
   const ry = player.rotation.y;
   c.save();
   c.translate(half, half);
-  c.rotate(ry - (camYaw + Math.PI) + Math.PI);
+  c.rotate(Math.PI - ry + camYaw);
   c.fillStyle = '#ffd400';
   c.strokeStyle = '#000';
   c.lineWidth = 2;
@@ -494,7 +489,7 @@ zone.addEventListener('touchmove', (e) => {
 zone.addEventListener('touchend', endJoy);
 zone.addEventListener('touchcancel', endJoy);
 
-// ---------- कैमरा घुमाना (स्क्रीन के दाएँ आधे हिस्से पर घसीटो) ----------
+// ---------- कैमरा घुमाना (स्क्रीन के दाएँ हिस्से पर घसीटो) ----------
 let lookId = null;
 let lookX = 0;
 let lookY = 0;
@@ -544,7 +539,6 @@ function loop(now) {
   last = now;
 
   if (playing && player) {
-    // कैमरे की दिशा के हिसाब से आगे और दाएँ
     const fx = -Math.sin(camYaw);
     const fz = -Math.cos(camYaw);
     const rx = Math.cos(camYaw);
@@ -587,7 +581,6 @@ function loop(now) {
       o.mesh.rotation.y += diff * k;
     }
 
-    // कैमरा खिलाड़ी के चारों तरफ घूमता है
     const cx = player.position.x + Math.sin(camYaw) * Math.cos(camPitch) * CAM_DIST;
     const cz = player.position.z + Math.cos(camYaw) * Math.cos(camPitch) * CAM_DIST;
     const cy = 1.5 + Math.sin(camPitch) * CAM_DIST;
