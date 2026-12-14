@@ -39,6 +39,19 @@
       z-index: 5;
       display: none;
     }
+    #miniMap {
+      position: fixed;
+      top: 44px;
+      left: 8px;
+      width: 120px;
+      height: 120px;
+      border-radius: 50%;
+      border: 2px solid rgba(255, 255, 255, 0.7);
+      background: rgba(0, 0, 0, 0.35);
+      z-index: 5;
+      display: none;
+      pointer-events: none;
+    }
     #fsBtn {
       position: fixed;
       top: 8px;
@@ -191,6 +204,7 @@
 <body>
   <canvas id="game"></canvas>
   <div id="hud">Connecting...</div>
+  <canvas id="miniMap" width="240" height="240"></canvas>
   <div id="fsBtn">⛶</div>
   <div id="joyZone"><div id="joyKnob"></div></div>
 
@@ -248,4 +262,4 @@
   </script>
   <script src="main.js"></script>
 </body>
-          </html>
+    </html>
