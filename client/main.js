@@ -1,4 +1,4 @@
-// MEHTA BATTLEGROUND - Step 4: लॉबी और कमरे
+// MEHTA BATTLEGROUND - Step 4.5: लॉबी, कमरे और मिनी-मैप
 
 const canvas = document.getElementById('game');
 const hud = document.getElementById('hud');
@@ -176,13 +176,89 @@ function addOther(p) {
   mesh.position.set(p.x, 0, p.z);
   mesh.rotation.y = p.ry || 0;
   scene.add(mesh);
-  others[p.id] = { mesh: mesh, tx: p.x, tz: p.z, try_: p.ry || 0 };
+  others[p.id] = { mesh: mesh, tx: p.x, tz: p.z, try_: p.ry || 0, color: p.color };
 }
 
 function removeOther(id) {
   if (!others[id]) return;
   scene.remove(others[id].mesh);
   delete others[id];
+}
+
+// ---------- मिनी-मैप ----------
+const mapCanvas = document.getElementById('miniMap');
+const mapCtx = mapCanvas.getContext('2d');
+const MAP_SIZE = 240;
+const MAP_RANGE = 60;
+const MAP_SCALE = (MAP_SIZE / 2) / MAP_RANGE;
+
+function hexCss(n) {
+  return '#' + ('000000' + n.toString(16)).slice(-6);
+}
+
+function toMap(wx, wz) {
+  return {
+    x: MAP_SIZE / 2 + (wx - player.position.x) * MAP_SCALE,
+    y: MAP_SIZE / 2 + (wz - player.position.z) * MAP_SCALE
+  };
+}
+
+function drawMiniMap() {
+  if (!player) return;
+  const c = mapCtx;
+  const half = MAP_SIZE / 2;
+  c.clearRect(0, 0, MAP_SIZE, MAP_SIZE);
+
+  c.save();
+  c.beginPath();
+  c.arc(half, half, half - 2, 0, Math.PI * 2);
+  c.clip();
+
+  c.fillStyle = 'rgba(70, 130, 60, 0.85)';
+  c.fillRect(0, 0, MAP_SIZE, MAP_SIZE);
+
+  const r1 = toMap(-4, 0);
+  c.fillStyle = 'rgba(90, 90, 90, 0.95)';
+  c.fillRect(r1.x, 0, 8 * MAP_SCALE, MAP_SIZE);
+
+  buildings.forEach((b) => {
+    const p = toMap(b.x - b.w / 2, b.z - b.d / 2);
+    c.fillStyle = hexCss(b.c);
+    c.fillRect(p.x, p.y, b.w * MAP_SCALE, b.d * MAP_SCALE);
+  });
+
+  for (const id in others) {
+    const o = others[id];
+    const p = toMap(o.mesh.position.x, o.mesh.position.z);
+    c.fillStyle = hexCss(o.color);
+    c.beginPath();
+    c.arc(p.x, p.y, 7, 0, Math.PI * 2);
+    c.fill();
+    c.strokeStyle = '#fff';
+    c.lineWidth = 2;
+    c.stroke();
+  }
+
+  const ry = player.rotation.y;
+  const dx = Math.sin(ry);
+  const dz = Math.cos(ry);
+  c.save();
+  c.translate(half, half);
+  c.rotate(Math.atan2(dx, -dz));
+  c.fillStyle = '#ffd400';
+  c.strokeStyle = '#000';
+  c.lineWidth = 2;
+  c.beginPath();
+  c.moveTo(0, -13);
+  c.lineTo(9, 10);
+  c.lineTo(0, 5);
+  c.lineTo(-9, 10);
+  c.closePath();
+  c.fill();
+  c.stroke();
+  c.restore();
+
+  c.restore();
 }
 
 // ---------- लॉबी के हिस्से ----------
@@ -208,6 +284,7 @@ function showMenu() {
   roomPanel.style.display = 'none';
   lobbyEl.style.display = 'flex';
   joyZone.style.display = 'none';
+  mapCanvas.style.display = 'none';
   hud.style.display = 'none';
 }
 
@@ -236,7 +313,7 @@ function renderLobby(lobby) {
     const row = document.createElement('div');
     const dot = document.createElement('span');
     dot.className = 'dot';
-    dot.style.background = '#' + ('000000' + p.color.toString(16)).slice(-6);
+    dot.style.background = hexCss(p.color);
     row.appendChild(dot);
     let label = p.name;
     if (p.id === lobby.hostId) label += ' (मालिक)';
@@ -322,6 +399,7 @@ socket.on('gameStarted', (data) => {
   playing = true;
   lobbyEl.style.display = 'none';
   joyZone.style.display = 'block';
+  mapCanvas.style.display = 'block';
   hud.style.display = 'block';
   hud.textContent = myName + ' | खिलाड़ी: ' + Object.keys(data.players).length;
 });
@@ -427,8 +505,9 @@ function loop(now) {
     const target = new THREE.Vector3(player.position.x, 6, player.position.z + 10);
     camera.position.lerp(target, 1 - Math.pow(0.001, dt));
     camera.lookAt(player.position.x, 1.5, player.position.z);
+
+    drawMiniMap();
   } else {
-    // लॉबी के पीछे दुनिया की धीमी झलक
     const a = now / 8000;
     camera.position.set(Math.sin(a) * 40, 14, Math.cos(a) * 40);
     camera.lookAt(0, 2, 0);
