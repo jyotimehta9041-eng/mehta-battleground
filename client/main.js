@@ -1,4 +1,4 @@
-// MEHTA BATTLEGROUND - Step 4.5: लॉबी, कमरे और मिनी-मैप
+// MEHTA BATTLEGROUND - Step 4.6: कैमरा घुमाना (दायाँ अंगूठा) + मिनी-मैप
 
 const canvas = document.getElementById('game');
 const hud = document.getElementById('hud');
@@ -19,7 +19,7 @@ const sun = new THREE.DirectionalLight(0xffffff, 0.6);
 sun.position.set(50, 100, 30);
 scene.add(sun);
 
-// ---------- हमेशा एक जैसा random (सब खिलाड़ियों के लिए नक्शा समान) ----------
+// ---------- हमेशा एक जैसा random ----------
 let seed = 12345;
 function rand() {
   seed = (seed * 16807) % 2147483647;
@@ -72,7 +72,7 @@ function nearBuilding(x, z, margin) {
   return false;
 }
 
-// ---------- पेड़ (InstancedMesh = हल्का) ----------
+// ---------- पेड़ ----------
 const treePositions = [];
 while (treePositions.length < 90) {
   const x = (rand() - 0.5) * 360;
@@ -162,6 +162,12 @@ let player = null;
 let currentLobby = null;
 const others = {};
 
+// कैमरे की दिशा
+let camYaw = 0;          // बाएँ-दाएँ घुमाव
+let camPitch = 0.45;     // ऊपर-नीचे झुकाव
+const CAM_DIST = 10;
+const LOOK_SENS = 0.006; // घूमने की संवेदनशीलता: बड़ा नंबर = तेज़ घूमना
+
 function clearWorldPlayers() {
   if (player) { scene.remove(player); player = null; }
   for (const id in others) {
@@ -196,10 +202,18 @@ function hexCss(n) {
   return '#' + ('000000' + n.toString(16)).slice(-6);
 }
 
+// दुनिया की जगह -> नक्शे की जगह (कैमरे की दिशा के साथ घूमता है)
 function toMap(wx, wz) {
+  const dx = wx - player.position.x;
+  const dz = wz - player.position.z;
+  const s = Math.sin(camYaw);
+  const c = Math.cos(camYaw);
+  // कैमरे के हिसाब से: right और forward
+  const right = dx * c - dz * s;
+  const fwd = -(dx * s + dz * c);
   return {
-    x: MAP_SIZE / 2 + (wx - player.position.x) * MAP_SCALE,
-    y: MAP_SIZE / 2 + (wz - player.position.z) * MAP_SCALE
+    x: MAP_SIZE / 2 + right * MAP_SCALE,
+    y: MAP_SIZE / 2 - fwd * MAP_SCALE
   };
 }
 
@@ -217,16 +231,37 @@ function drawMiniMap() {
   c.fillStyle = 'rgba(70, 130, 60, 0.85)';
   c.fillRect(0, 0, MAP_SIZE, MAP_SIZE);
 
-  const r1 = toMap(-4, 0);
+  // सड़क (x = -4 से 4, z की पूरी लंबाई)
+  const a = toMap(-4, -200);
+  const b = toMap(4, -200);
+  const d = toMap(-4, 200);
+  const e = toMap(4, 200);
   c.fillStyle = 'rgba(90, 90, 90, 0.95)';
-  c.fillRect(r1.x, 0, 8 * MAP_SCALE, MAP_SIZE);
+  c.beginPath();
+  c.moveTo(a.x, a.y);
+  c.lineTo(b.x, b.y);
+  c.lineTo(e.x, e.y);
+  c.lineTo(d.x, d.y);
+  c.closePath();
+  c.fill();
 
-  buildings.forEach((b) => {
-    const p = toMap(b.x - b.w / 2, b.z - b.d / 2);
-    c.fillStyle = hexCss(b.c);
-    c.fillRect(p.x, p.y, b.w * MAP_SCALE, b.d * MAP_SCALE);
+  // इमारतें (घूमे हुए चौकोर)
+  buildings.forEach((bd) => {
+    const p1 = toMap(bd.x - bd.w / 2, bd.z - bd.d / 2);
+    const p2 = toMap(bd.x + bd.w / 2, bd.z - bd.d / 2);
+    const p3 = toMap(bd.x + bd.w / 2, bd.z + bd.d / 2);
+    const p4 = toMap(bd.x - bd.w / 2, bd.z + bd.d / 2);
+    c.fillStyle = hexCss(bd.c);
+    c.beginPath();
+    c.moveTo(p1.x, p1.y);
+    c.lineTo(p2.x, p2.y);
+    c.lineTo(p3.x, p3.y);
+    c.lineTo(p4.x, p4.y);
+    c.closePath();
+    c.fill();
   });
 
+  // बाकी खिलाड़ी
   for (const id in others) {
     const o = others[id];
     const p = toMap(o.mesh.position.x, o.mesh.position.z);
@@ -239,12 +274,11 @@ function drawMiniMap() {
     c.stroke();
   }
 
+  // तुम: तीर, नोक उस तरफ जिधर तुम्हारा खिलाड़ी देख रहा है
   const ry = player.rotation.y;
-  const dx = Math.sin(ry);
-  const dz = Math.cos(ry);
   c.save();
   c.translate(half, half);
-  c.rotate(Math.atan2(dx, -dz));
+  c.rotate(ry - (camYaw + Math.PI) + Math.PI);
   c.fillStyle = '#ffd400';
   c.strokeStyle = '#000';
   c.lineWidth = 2;
@@ -396,6 +430,8 @@ socket.on('gameStarted', (data) => {
   player.position.set(mine.x, 0, mine.z);
   scene.add(player);
   for (const id in data.players) addOther(data.players[id]);
+  camYaw = 0;
+  camPitch = 0.45;
   playing = true;
   lobbyEl.style.display = 'none';
   joyZone.style.display = 'block';
@@ -458,6 +494,45 @@ zone.addEventListener('touchmove', (e) => {
 zone.addEventListener('touchend', endJoy);
 zone.addEventListener('touchcancel', endJoy);
 
+// ---------- कैमरा घुमाना (स्क्रीन के दाएँ आधे हिस्से पर घसीटो) ----------
+let lookId = null;
+let lookX = 0;
+let lookY = 0;
+
+canvas.addEventListener('touchstart', (e) => {
+  if (!playing) return;
+  for (const t of e.changedTouches) {
+    if (lookId === null && t.clientX > window.innerWidth * 0.4) {
+      lookId = t.identifier;
+      lookX = t.clientX;
+      lookY = t.clientY;
+    }
+  }
+}, { passive: true });
+
+canvas.addEventListener('touchmove', (e) => {
+  if (!playing) return;
+  for (const t of e.changedTouches) {
+    if (t.identifier === lookId) {
+      const dx = t.clientX - lookX;
+      const dy = t.clientY - lookY;
+      lookX = t.clientX;
+      lookY = t.clientY;
+      camYaw -= dx * LOOK_SENS;
+      camPitch += dy * LOOK_SENS;
+      camPitch = Math.max(0.1, Math.min(1.2, camPitch));
+    }
+  }
+}, { passive: true });
+
+function endLook(e) {
+  for (const t of e.changedTouches) {
+    if (t.identifier === lookId) lookId = null;
+  }
+}
+canvas.addEventListener('touchend', endLook);
+canvas.addEventListener('touchcancel', endLook);
+
 // ---------- मुख्य लूप ----------
 const SPEED = 7;
 let last = performance.now();
@@ -469,8 +544,14 @@ function loop(now) {
   last = now;
 
   if (playing && player) {
-    const vx = joy.x * SPEED;
-    const vz = -joy.y * SPEED;
+    // कैमरे की दिशा के हिसाब से आगे और दाएँ
+    const fx = -Math.sin(camYaw);
+    const fz = -Math.cos(camYaw);
+    const rx = Math.cos(camYaw);
+    const rz = -Math.sin(camYaw);
+    const vx = (fx * joy.y + rx * joy.x) * SPEED;
+    const vz = (fz * joy.y + rz * joy.x) * SPEED;
+
     const nx = player.position.x + vx * dt;
     const nz = player.position.z + vz * dt;
     if (!nearBuilding(nx, player.position.z, 0.5)) player.position.x = nx;
@@ -479,7 +560,11 @@ function loop(now) {
     player.position.z = Math.max(-190, Math.min(190, player.position.z));
 
     if (Math.abs(vx) + Math.abs(vz) > 0.1) {
-      player.rotation.y = Math.atan2(vx, vz);
+      const target = Math.atan2(vx, vz);
+      let diff = target - player.rotation.y;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      player.rotation.y += diff * Math.min(1, dt * 12);
     }
 
     if (now - lastSend > 66) {
@@ -502,8 +587,11 @@ function loop(now) {
       o.mesh.rotation.y += diff * k;
     }
 
-    const target = new THREE.Vector3(player.position.x, 6, player.position.z + 10);
-    camera.position.lerp(target, 1 - Math.pow(0.001, dt));
+    // कैमरा खिलाड़ी के चारों तरफ घूमता है
+    const cx = player.position.x + Math.sin(camYaw) * Math.cos(camPitch) * CAM_DIST;
+    const cz = player.position.z + Math.cos(camYaw) * Math.cos(camPitch) * CAM_DIST;
+    const cy = 1.5 + Math.sin(camPitch) * CAM_DIST;
+    camera.position.set(cx, cy, cz);
     camera.lookAt(player.position.x, 1.5, player.position.z);
 
     drawMiniMap();
