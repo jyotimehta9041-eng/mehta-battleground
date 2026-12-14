@@ -1,4 +1,4 @@
-// MEHTA BATTLEGROUND - Step 4.7: कैमरा घुमाना + मिनी-मैप (तीर सुधार)
+// MEHTA BATTLEGROUND - Step 5: गोली, हेल्थ और जीत
 
 const canvas = document.getElementById('game');
 const hud = document.getElementById('hud');
@@ -158,15 +158,19 @@ function makePlayer(color, name) {
 let myId = null;
 let myName = '';
 let playing = false;
+let alive = true;
 let player = null;
 let currentLobby = null;
+let myHp = 100;
+let myAmmo = 30;
+let reloading = false;
 const others = {};
 
 // कैमरे की दिशा
 let camYaw = 0;
 let camPitch = 0.45;
 const CAM_DIST = 10;
-const LOOK_SENS = 0.006; // घूमने की संवेदनशीलता: बड़ा नंबर = तेज़ घूमना
+const LOOK_SENS = 0.006;
 
 function clearWorldPlayers() {
   if (player) { scene.remove(player); player = null; }
@@ -182,7 +186,10 @@ function addOther(p) {
   mesh.position.set(p.x, 0, p.z);
   mesh.rotation.y = p.ry || 0;
   scene.add(mesh);
-  others[p.id] = { mesh: mesh, tx: p.x, tz: p.z, try_: p.ry || 0, color: p.color };
+  others[p.id] = {
+    mesh: mesh, tx: p.x, tz: p.z, try_: p.ry || 0,
+    color: p.color, name: p.name, hp: p.hp === undefined ? 100 : p.hp, alive: true
+  };
 }
 
 function removeOther(id) {
@@ -259,6 +266,7 @@ function drawMiniMap() {
 
   for (const id in others) {
     const o = others[id];
+    if (!o.alive) continue;
     const p = toMap(o.mesh.position.x, o.mesh.position.z);
     c.fillStyle = hexCss(o.color);
     c.beginPath();
@@ -269,7 +277,7 @@ function drawMiniMap() {
     c.stroke();
   }
 
-  // तुम: तीर, नोक उस तरफ जिधर तुम्हारा खिलाड़ी देख रहा है
+  // तुम: तीर
   const ry = player.rotation.y;
   c.save();
   c.translate(half, half);
@@ -290,7 +298,7 @@ function drawMiniMap() {
   c.restore();
 }
 
-// ---------- लॉबी के हिस्से ----------
+// ---------- HUD के हिस्से ----------
 const lobbyEl = document.getElementById('lobby');
 const menuPanel = document.getElementById('menuPanel');
 const roomPanel = document.getElementById('roomPanel');
@@ -303,24 +311,48 @@ const plistEl = document.getElementById('plist');
 const roomInfoEl = document.getElementById('roomInfo');
 const startBtn = document.getElementById('startBtn');
 const joyZone = document.getElementById('joyZone');
+const fireBtn = document.getElementById('fireBtn');
+const reloadBtn = document.getElementById('reloadBtn');
+const hpWrap = document.getElementById('hpWrap');
+const hpFill = document.getElementById('hpFill');
+const ammoTxt = document.getElementById('ammoTxt');
+const crossEl = document.getElementById('cross');
+const msgEl = document.getElementById('msg');
+const endScreen = document.getElementById('endScreen');
+const endTitle = document.getElementById('endTitle');
+const endSub = document.getElementById('endSub');
 
 try {
   nameInput.value = localStorage.getItem('mbName') || '';
 } catch (e) {}
 
+function showGameUI(on) {
+  const d = on ? 'block' : 'none';
+  joyZone.style.display = d;
+  fireBtn.style.display = d;
+  reloadBtn.style.display = d;
+  hpWrap.style.display = d;
+  crossEl.style.display = d;
+  mapCanvas.style.display = d;
+  hud.style.display = d;
+  if (!on) {
+    msgEl.style.display = 'none';
+    endScreen.style.display = 'none';
+  }
+}
+
 function showMenu() {
   menuPanel.style.display = 'block';
   roomPanel.style.display = 'none';
   lobbyEl.style.display = 'flex';
-  joyZone.style.display = 'none';
-  mapCanvas.style.display = 'none';
-  hud.style.display = 'none';
+  showGameUI(false);
 }
 
 function showRoom() {
   menuPanel.style.display = 'none';
   roomPanel.style.display = 'block';
   lobbyEl.style.display = 'flex';
+  showGameUI(false);
 }
 
 function showError(msg) {
@@ -332,6 +364,20 @@ function readName() {
   const n = nameInput.value.trim();
   try { localStorage.setItem('mbName', n); } catch (e) {}
   return n;
+}
+
+let msgTimer = null;
+function flashMsg(text) {
+  msgEl.textContent = text;
+  msgEl.style.display = 'block';
+  clearTimeout(msgTimer);
+  msgTimer = setTimeout(() => { msgEl.style.display = 'none'; }, 2500);
+}
+
+function updateBars() {
+  hpFill.style.width = Math.max(0, myHp) + '%';
+  hpFill.style.background = myHp > 60 ? '#4caf50' : (myHp > 30 ? '#ffb300' : '#e53935');
+  ammoTxt.textContent = reloading ? 'Reload...' : (myAmmo + ' / 30');
 }
 
 function renderLobby(lobby) {
@@ -389,6 +435,31 @@ document.getElementById('leaveBtn').addEventListener('click', () => {
   showMenu();
 });
 
+// ---------- गोली का निशान (ट्रेसर) ----------
+const tracers = [];
+const tracerMat = new THREE.LineBasicMaterial({ color: 0xffee00 });
+
+function addTracer(x, z, dx, dz, len) {
+  const geo = new THREE.BufferGeometry().setFromPoints([
+    new THREE.Vector3(x, 1.4, z),
+    new THREE.Vector3(x + dx * len, 1.4, z + dz * len)
+  ]);
+  const line = new THREE.Line(geo, tracerMat);
+  scene.add(line);
+  tracers.push({ line: line, life: 0.12 });
+}
+
+function updateTracers(dt) {
+  for (let i = tracers.length - 1; i >= 0; i--) {
+    tracers[i].life -= dt;
+    if (tracers[i].life <= 0) {
+      scene.remove(tracers[i].line);
+      tracers[i].line.geometry.dispose();
+      tracers.splice(i, 1);
+    }
+  }
+}
+
 // ---------- सर्वर कनेक्शन ----------
 const socket = io();
 
@@ -427,11 +498,14 @@ socket.on('gameStarted', (data) => {
   for (const id in data.players) addOther(data.players[id]);
   camYaw = 0;
   camPitch = 0.45;
+  myHp = 100;
+  myAmmo = 30;
+  reloading = false;
+  alive = true;
+  updateBars();
   playing = true;
   lobbyEl.style.display = 'none';
-  joyZone.style.display = 'block';
-  mapCanvas.style.display = 'block';
-  hud.style.display = 'block';
+  showGameUI(true);
   hud.textContent = myName + ' | खिलाड़ी: ' + Object.keys(data.players).length;
 });
 
@@ -444,6 +518,60 @@ socket.on('playerMoved', (d) => {
 });
 
 socket.on('playerLeft', (id) => { removeOther(id); });
+
+socket.on('shot', (d) => {
+  addTracer(d.x, d.z, d.dx, d.dz, d.len);
+});
+
+socket.on('hpUpdate', (d) => {
+  if (d.id === myId) {
+    myHp = d.hp;
+    updateBars();
+    flashMsg('तुम्हें गोली लगी!');
+  } else if (others[d.id]) {
+    others[d.id].hp = d.hp;
+  }
+});
+
+socket.on('playerDied', (d) => {
+  if (d.id === myId) {
+    alive = false;
+    flashMsg('तुम बाहर हो! ' + d.byName + ' ने मारा');
+  } else {
+    const o = others[d.id];
+    if (o) {
+      o.alive = false;
+      o.mesh.visible = false;
+    }
+    flashMsg(d.byName + ' ने ' + d.name + ' को मारा');
+  }
+});
+
+socket.on('ammo', (d) => {
+  myAmmo = d.ammo;
+  reloading = d.reloading;
+  updateBars();
+});
+
+socket.on('gameOver', (d) => {
+  endScreen.style.display = 'flex';
+  if (d.winnerId === myId) {
+    endTitle.textContent = 'तुम जीत गए! 🏆';
+  } else if (d.winnerId) {
+    endTitle.textContent = d.winnerName + ' जीता';
+  } else {
+    endTitle.textContent = 'मैच खत्म';
+  }
+  endSub.textContent = 'कुछ सेकंड में कमरे की लॉबी में वापस...';
+});
+
+socket.on('lobbyReset', (d) => {
+  playing = false;
+  alive = true;
+  clearWorldPlayers();
+  showRoom();
+  renderLobby(d.lobby);
+});
 
 // ---------- जॉयस्टिक (टच) ----------
 const zone = document.getElementById('joyZone');
@@ -489,6 +617,34 @@ zone.addEventListener('touchmove', (e) => {
 zone.addEventListener('touchend', endJoy);
 zone.addEventListener('touchcancel', endJoy);
 
+// ---------- FIRE और RELOAD बटन ----------
+let firing = false;
+let fireTouchId = null;
+
+fireBtn.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  fireTouchId = e.changedTouches[0].identifier;
+  firing = true;
+  fireBtn.classList.add('down');
+}, { passive: false });
+
+function endFire(e) {
+  for (const t of e.changedTouches) {
+    if (t.identifier === fireTouchId) {
+      firing = false;
+      fireTouchId = null;
+      fireBtn.classList.remove('down');
+    }
+  }
+}
+fireBtn.addEventListener('touchend', endFire);
+fireBtn.addEventListener('touchcancel', endFire);
+
+reloadBtn.addEventListener('touchstart', (e) => {
+  e.preventDefault();
+  if (playing && alive) socket.emit('reload');
+}, { passive: false });
+
 // ---------- कैमरा घुमाना (स्क्रीन के दाएँ हिस्से पर घसीटो) ----------
 let lookId = null;
 let lookX = 0;
@@ -532,76 +688,51 @@ canvas.addEventListener('touchcancel', endLook);
 const SPEED = 7;
 let last = performance.now();
 let lastSend = 0;
+let lastFire = 0;
 
 function loop(now) {
   requestAnimationFrame(loop);
   const dt = Math.min((now - last) / 1000, 0.05);
   last = now;
 
+  updateTracers(dt);
+
   if (playing && player) {
-    const fx = -Math.sin(camYaw);
-    const fz = -Math.cos(camYaw);
-    const rx = Math.cos(camYaw);
-    const rz = -Math.sin(camYaw);
-    const vx = (fx * joy.y + rx * joy.x) * SPEED;
-    const vz = (fz * joy.y + rz * joy.x) * SPEED;
+    // चलना (सिर्फ जीवित रहने पर)
+    let vx = 0;
+    let vz = 0;
+    if (alive) {
+      const fx = -Math.sin(camYaw);
+      const fz = -Math.cos(camYaw);
+      const rx = Math.cos(camYaw);
+      const rz = -Math.sin(camYaw);
+      vx = (fx * joy.y + rx * joy.x) * SPEED;
+      vz = (fz * joy.y + rz * joy.x) * SPEED;
 
-    const nx = player.position.x + vx * dt;
-    const nz = player.position.z + vz * dt;
-    if (!nearBuilding(nx, player.position.z, 0.5)) player.position.x = nx;
-    if (!nearBuilding(player.position.x, nz, 0.5)) player.position.z = nz;
-    player.position.x = Math.max(-190, Math.min(190, player.position.x));
-    player.position.z = Math.max(-190, Math.min(190, player.position.z));
-
-    if (Math.abs(vx) + Math.abs(vz) > 0.1) {
-      const target = Math.atan2(vx, vz);
-      let diff = target - player.rotation.y;
-      while (diff > Math.PI) diff -= Math.PI * 2;
-      while (diff < -Math.PI) diff += Math.PI * 2;
-      player.rotation.y += diff * Math.min(1, dt * 12);
+      const nx = player.position.x + vx * dt;
+      const nz = player.position.z + vz * dt;
+      if (!nearBuilding(nx, player.position.z, 0.5)) player.position.x = nx;
+      if (!nearBuilding(player.position.x, nz, 0.5)) player.position.z = nz;
+      player.position.x = Math.max(-190, Math.min(190, player.position.x));
+      player.position.z = Math.max(-190, Math.min(190, player.position.z));
     }
 
-    if (now - lastSend > 66) {
-      lastSend = now;
-      socket.emit('move', {
-        x: player.position.x,
-        z: player.position.z,
-        ry: player.rotation.y
-      });
+    // मुँह: गोली चलाते समय कैमरे की दिशा में, वरना चलने की दिशा में
+    if (alive) {
+      let target = null;
+      if (firing) {
+        target = Math.atan2(-Math.sin(camYaw), -Math.cos(camYaw));
+      } else if (Math.abs(vx) + Math.abs(vz) > 0.1) {
+        target = Math.atan2(vx, vz);
+      }
+      if (target !== null) {
+        let diff = target - player.rotation.y;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        player.rotation.y += diff * Math.min(1, dt * 12);
+      }
     }
 
-    const k = 1 - Math.pow(0.0005, dt);
-    for (const id in others) {
-      const o = others[id];
-      o.mesh.position.x += (o.tx - o.mesh.position.x) * k;
-      o.mesh.position.z += (o.tz - o.mesh.position.z) * k;
-      let diff = o.try_ - o.mesh.rotation.y;
-      while (diff > Math.PI) diff -= Math.PI * 2;
-      while (diff < -Math.PI) diff += Math.PI * 2;
-      o.mesh.rotation.y += diff * k;
-    }
+    player.visible = alive;
 
-    const cx = player.position.x + Math.sin(camYaw) * Math.cos(camPitch) * CAM_DIST;
-    const cz = player.position.z + Math.cos(camYaw) * Math.cos(camPitch) * CAM_DIST;
-    const cy = 1.5 + Math.sin(camPitch) * CAM_DIST;
-    camera.position.set(cx, cy, cz);
-    camera.lookAt(player.position.x, 1.5, player.position.z);
-
-    drawMiniMap();
-  } else {
-    const a = now / 8000;
-    camera.position.set(Math.sin(a) * 40, 14, Math.cos(a) * 40);
-    camera.lookAt(0, 2, 0);
-  }
-
-  renderer.render(scene, camera);
-}
-requestAnimationFrame(loop);
-
-window.addEventListener('resize', () => {
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
-});
-
-showMenu();
+    // गोली चलाना (सर्वर तय करेगा कि लग
