@@ -89,8 +89,6 @@
       background: rgba(255, 179, 0, 0.8);
       pointer-events: none;
     }
-
-    /* ---------- लड़ाई के बटन और हेल्थ ---------- */
     #fireBtn {
       position: fixed;
       right: 40px;
@@ -206,7 +204,19 @@
       color: #fff;
       margin-top: 12px;
     }
-
+    #diag {
+      position: fixed;
+      left: 6px;
+      bottom: 6px;
+      z-index: 300;
+      background: rgba(0, 0, 0, 0.75);
+      color: #ffeb3b;
+      font: bold 12px sans-serif;
+      padding: 4px 8px;
+      border-radius: 6px;
+      max-width: 60%;
+      pointer-events: none;
+    }
     #rotateMsg {
       display: none;
       position: fixed;
@@ -365,12 +375,20 @@
     </div>
   </div>
 
+  <div id="diag">जाँच: पेज लोड हो रहा है...</div>
+
   <div id="rotateMsg">
     <div class="ph">📱↻</div>
     <div>फोन को आड़ा करो</div>
     <div style="font-size:15px;margin-top:10px;color:#fff;">Rotate your phone</div>
   </div>
 
+  <script>
+    window.addEventListener('error', function (e) {
+      var d = document.getElementById('diag');
+      if (d) d.textContent = 'जाँच: Error: ' + (e.message || '?') + ' (लाइन ' + (e.lineno || '?') + ')';
+    });
+  </script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="/socket.io/socket.io.js"></script>
   <script>
@@ -390,6 +408,21 @@
       }
     });
   </script>
-  <script src="main.js"></script>
+  <script src="main.js?v=51"></script>
+  <script>
+    setTimeout(function () {
+      var d = document.getElementById('diag');
+      var e = document.getElementById('err');
+      if (typeof io === 'undefined') {
+        d.textContent = 'जाँच: socket.io नहीं मिला। 1 मिनट रुककर Refresh करो।';
+      } else if (typeof THREE === 'undefined') {
+        d.textContent = 'जाँच: three.js नहीं मिला। इंटरनेट जाँचो और Refresh करो।';
+      } else if (e && e.textContent === '') {
+        d.textContent = 'जाँच: main.js नहीं चला।';
+      } else if (d.textContent.indexOf('Error') === -1) {
+        d.textContent = 'जाँच: सब लोड हो गया ✓';
+      }
+    }, 3000);
+  </script>
 </body>
 </html>
