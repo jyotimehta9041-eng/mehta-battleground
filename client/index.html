@@ -3,8 +3,6 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-  <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-capable" content="yes">
   <title>MEHTA BATTLEGROUND</title>
   <style>
     html, body {
@@ -14,43 +12,7 @@
       height: 100%;
       overflow: hidden;
       background: #111;
-      touch-action: none;
-      -webkit-user-select: none;
-      user-select: none;
       font-family: sans-serif;
-    }
-    #game {
-      position: fixed;
-      top: 0;
-      left: 0;
-      width: 100%;
-      height: 100%;
-      display: block;
-    }
-    #hud {
-      position: fixed;
-      top: 8px;
-      left: 8px;
-      color: #fff;
-      font: bold 13px sans-serif;
-      background: rgba(0, 0, 0, 0.5);
-      padding: 4px 8px;
-      border-radius: 6px;
-      z-index: 5;
-      display: none;
-    }
-    #miniMap {
-      position: fixed;
-      top: 44px;
-      left: 8px;
-      width: 120px;
-      height: 120px;
-      border-radius: 50%;
-      border: 2px solid rgba(255, 255, 255, 0.7);
-      background: rgba(0, 0, 0, 0.35);
-      z-index: 5;
-      display: none;
-      pointer-events: none;
     }
     #fsBtn {
       position: fixed;
@@ -67,184 +29,6 @@
       text-align: center;
       z-index: 60;
     }
-    #joyZone {
-      position: fixed;
-      left: 35px;
-      bottom: 25px;
-      width: 150px;
-      height: 150px;
-      border-radius: 50%;
-      background: rgba(255, 255, 255, 0.15);
-      border: 2px solid rgba(255, 255, 255, 0.4);
-      z-index: 5;
-      display: none;
-    }
-    #joyKnob {
-      position: absolute;
-      left: 50px;
-      top: 50px;
-      width: 50px;
-      height: 50px;
-      border-radius: 50%;
-      background: rgba(255, 179, 0, 0.8);
-      pointer-events: none;
-    }
-    #fireBtn {
-      position: fixed;
-      right: 40px;
-      bottom: 30px;
-      width: 96px;
-      height: 96px;
-      border-radius: 50%;
-      background: rgba(229, 57, 53, 0.85);
-      border: 3px solid rgba(255, 255, 255, 0.8);
-      color: #fff;
-      font: bold 17px sans-serif;
-      line-height: 90px;
-      text-align: center;
-      z-index: 6;
-      display: none;
-    }
-    #fireBtn.down { background: rgba(255, 120, 100, 0.95); }
-    #reloadBtn {
-      position: fixed;
-      right: 150px;
-      bottom: 30px;
-      width: 62px;
-      height: 62px;
-      border-radius: 50%;
-      background: rgba(30, 136, 229, 0.8);
-      border: 3px solid rgba(255, 255, 255, 0.7);
-      color: #fff;
-      font: bold 22px sans-serif;
-      line-height: 56px;
-      text-align: center;
-      z-index: 6;
-      display: none;
-    }
-    #hpWrap {
-      position: fixed;
-      top: 10px;
-      left: 50%;
-      transform: translateX(-50%);
-      width: 200px;
-      z-index: 5;
-      display: none;
-      text-align: center;
-    }
-    #hpBar {
-      height: 16px;
-      border-radius: 8px;
-      background: rgba(0, 0, 0, 0.55);
-      border: 2px solid rgba(255, 255, 255, 0.7);
-      overflow: hidden;
-    }
-    #hpFill {
-      height: 100%;
-      width: 100%;
-      background: #4caf50;
-    }
-    #ammoTxt {
-      color: #fff;
-      font: bold 15px sans-serif;
-      text-shadow: 0 0 4px #000;
-      margin-top: 3px;
-    }
-    #cross {
-      position: fixed;
-      left: 50%;
-      top: 50%;
-      width: 18px;
-      height: 18px;
-      margin: -9px 0 0 -9px;
-      z-index: 4;
-      display: none;
-      pointer-events: none;
-    }
-    #cross::before, #cross::after {
-      content: '';
-      position: absolute;
-      background: rgba(255, 255, 255, 0.85);
-    }
-    #cross::before { left: 8px; top: 0; width: 2px; height: 18px; }
-    #cross::after { left: 0; top: 8px; width: 18px; height: 2px; }
-    #msg {
-      position: fixed;
-      left: 50%;
-      top: 22%;
-      transform: translateX(-50%);
-      color: #fff;
-      font: bold 22px sans-serif;
-      text-shadow: 0 0 6px #000;
-      z-index: 20;
-      display: none;
-      text-align: center;
-      padding: 6px 14px;
-      background: rgba(0, 0, 0, 0.45);
-      border-radius: 10px;
-    }
-    #endScreen {
-      position: fixed;
-      top: 0;
-      left: 0;
-      width: 100%;
-      height: 100%;
-      z-index: 40;
-      display: none;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      background: rgba(0, 0, 0, 0.7);
-      color: #ffb300;
-      font: bold 34px sans-serif;
-      text-align: center;
-    }
-    #endScreen small {
-      font-size: 16px;
-      color: #fff;
-      margin-top: 12px;
-    }
-    #diag {
-      position: fixed;
-      left: 6px;
-      bottom: 6px;
-      z-index: 300;
-      background: rgba(0, 0, 0, 0.75);
-      color: #ffeb3b;
-      font: bold 12px sans-serif;
-      padding: 4px 8px;
-      border-radius: 6px;
-      max-width: 60%;
-      pointer-events: none;
-    }
-    #rotateMsg {
-      display: none;
-      position: fixed;
-      top: 0;
-      left: 0;
-      width: 100%;
-      height: 100%;
-      background: #111;
-      color: #ffb300;
-      font: bold 22px sans-serif;
-      text-align: center;
-      z-index: 100;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-    }
-    #rotateMsg .ph { font-size: 60px; margin-bottom: 16px; }
-    @media (orientation: portrait) {
-      #rotateMsg { display: flex; }
-    }
-    @media (orientation: landscape) and (max-height: 500px) {
-      #joyZone { width: 130px; height: 130px; left: 30px; bottom: 15px; }
-      #joyKnob { left: 40px; top: 40px; }
-      #fireBtn { width: 84px; height: 84px; line-height: 78px; right: 30px; bottom: 20px; }
-      #reloadBtn { right: 130px; bottom: 20px; }
-    }
-
-    /* ---------- लॉबी ---------- */
     #lobby {
       position: fixed;
       top: 0;
@@ -257,7 +41,6 @@
       align-items: center;
       justify-content: center;
       overflow-y: auto;
-      touch-action: auto;
     }
     .panel {
       width: 90%;
@@ -282,8 +65,6 @@
       background: #fff;
       color: #111;
       text-align: center;
-      -webkit-user-select: text;
-      user-select: text;
     }
     .btn {
       display: inline-block;
@@ -332,21 +113,7 @@
   </style>
 </head>
 <body>
-  <canvas id="game"></canvas>
-  <div id="hud">Connecting...</div>
-  <canvas id="miniMap" width="240" height="240"></canvas>
-  <div id="hpWrap">
-    <div id="hpBar"><div id="hpFill"></div></div>
-    <div id="ammoTxt">30 / 30</div>
-  </div>
-  <div id="cross"></div>
-  <div id="msg"></div>
   <div id="fsBtn">⛶</div>
-  <div id="joyZone"><div id="joyKnob"></div></div>
-  <div id="fireBtn">FIRE</div>
-  <div id="reloadBtn">R</div>
-
-  <div id="endScreen"><div id="endTitle"></div><small id="endSub"></small></div>
 
   <div id="lobby">
     <div class="panel" id="menuPanel">
@@ -375,21 +142,6 @@
     </div>
   </div>
 
-  <div id="diag">जाँच: पेज लोड हो रहा है...</div>
-
-  <div id="rotateMsg">
-    <div class="ph">📱↻</div>
-    <div>फोन को आड़ा करो</div>
-    <div style="font-size:15px;margin-top:10px;color:#fff;">Rotate your phone</div>
-  </div>
-
-  <script>
-    window.addEventListener('error', function (e) {
-      var d = document.getElementById('diag');
-      if (d) d.textContent = 'जाँच: Error: ' + (e.message || '?') + ' (लाइन ' + (e.lineno || '?') + ')';
-    });
-  </script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="/socket.io/socket.io.js"></script>
   <script>
     document.getElementById('fsBtn').addEventListener('click', function () {
@@ -408,21 +160,6 @@
       }
     });
   </script>
-  <script src="main.js?v=51"></script>
-  <script>
-    setTimeout(function () {
-      var d = document.getElementById('diag');
-      var e = document.getElementById('err');
-      if (typeof io === 'undefined') {
-        d.textContent = 'जाँच: socket.io नहीं मिला। 1 मिनट रुककर Refresh करो।';
-      } else if (typeof THREE === 'undefined') {
-        d.textContent = 'जाँच: three.js नहीं मिला। इंटरनेट जाँचो और Refresh करो।';
-      } else if (e && e.textContent === '') {
-        d.textContent = 'जाँच: main.js नहीं चला।';
-      } else if (d.textContent.indexOf('Error') === -1) {
-        d.textContent = 'जाँच: सब लोड हो गया ✓';
-      }
-    }, 3000);
-  </script>
+  <script src="main.js?v=60"></script>
 </body>
-</html>
+  </html>
