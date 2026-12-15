@@ -1,4 +1,4 @@
-// MEHTA BATTLEGROUND - main.js (लॉबी, छोटा संस्करण)
+// MEHTA BATTLEGROUND - main.js (लॉबी)
 function $(id) { return document.getElementById(id); }
 function on(el, ev, fn) { if (el) el.addEventListener(ev, fn); }
 function show(el, d) { if (el) el.style.display = d; }
@@ -106,6 +106,7 @@ on(startBtn, 'click', function () {
 
 on($('leaveBtn'), 'click', function () {
   if (socket) socket.emit('leaveRoom');
+  if (window.stopWorld) window.stopWorld();
   showMenu();
 });
 
@@ -113,6 +114,7 @@ if (socket) {
   socket.on('connect', function () { setStatus('सर्वर से जुड़ गए ✓'); });
   socket.on('connect_error', function () { setStatus('सर्वर से जुड़ नहीं पा रहे। रुको...'); });
   socket.on('disconnect', function () {
+    if (window.stopWorld) window.stopWorld();
     showMenu();
     setStatus('कनेक्शन टूट गया। Refresh करो।');
   });
@@ -124,11 +126,13 @@ if (socket) {
   });
   socket.on('lobbyUpdate', function (l) { renderLobby(l); });
   socket.on('lobbyReset', function (d) {
+    if (window.stopWorld) window.stopWorld();
     showRoom();
     renderLobby(d.lobby);
   });
-  socket.on('gameStarted', function () {
-    setStatus('मैच शुरू हुआ (3D अगली फाइल में आएगा)');
+  socket.on('gameStarted', function (d) {
+    show(lobbyEl, 'none');
+    if (window.startWorld) window.startWorld(d);
   });
 }
 
