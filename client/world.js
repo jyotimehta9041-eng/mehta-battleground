@@ -1,4 +1,4 @@
-// MEHTA BATTLEGROUND - world.js (3D दुनिया और चलना)
+// MEHTA BATTLEGROUND - world.js (3D दुनिया, चलना, गोली के निशान)
 (function () {
   var canvas = document.getElementById('game');
   var joyZone = document.getElementById('joyZone');
@@ -117,6 +117,8 @@
   }
 
   var playing = false;
+  var alive = true;
+  var firing = false;
   var player = null;
   var others = {};
   var camYaw = 0, camPitch = 0.45;
@@ -136,6 +138,38 @@
     others[p.id] = { mesh: m, tx: p.x, tz: p.z, tr: p.ry || 0 };
   }
 
+  // गोली की लकीरें
+  var tracers = [];
+  var tracerMat = new THREE.LineBasicMaterial({ color: 0xffee00 });
+  function addTracer(x, z, dx, dz, len) {
+    var geo = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(x, 1.4, z),
+      new THREE.Vector3(x + dx * len, 1.4, z + dz * len)
+    ]);
+    var line = new THREE.Line(geo, tracerMat);
+    scene.add(line);
+    tracers.push({ line: line, life: 0.12 });
+  }
+  function updateTracers(dt) {
+    for (var i = tracers.length - 1; i >= 0; i--) {
+      tracers[i].life -= dt;
+      if (tracers[i].life <= 0) {
+        scene.remove(tracers[i].line);
+        tracers[i].line.geometry.dispose();
+        tracers.splice(i, 1);
+      }
+    }
+  }
+
+  // combat.js इन्हें इस्तेमाल करेगी
+  window.mbWorld = {
+    getYaw: function () { return camYaw; },
+    addTracer: addTracer,
+    setFiring: function (f) { firing = f; },
+    setAlive: function (a) { alive = a; if (player) player.visible = a; },
+    hideOther: function (id) { if (others[id]) others[id].mesh.visible = false; }
+  };
+
   window.startWorld = function (data) {
     clearAll();
     var mine = data.players[myId];
@@ -145,14 +179,18 @@
     scene.add(player);
     for (var id in data.players) addOther(data.players[id]);
     camYaw = 0;
+    alive = true;
+    firing = false;
     playing = true;
     joyZone.style.display = 'block';
   };
 
   window.stopWorld = function () {
     playing = false;
+    firing = false;
     clearAll();
     joyZone.style.display = 'none';
+    if (window.mbCombatHide) window.mbCombatHide();
   };
 
   if (socket) {
@@ -237,30 +275,37 @@
     requestAnimationFrame(loop);
     var dt = Math.min((now - last) / 1000, 0.05);
     last = now;
+    updateTracers(dt);
     if (!playing || !player) return;
 
-    var fx = -Math.sin(camYaw), fz = -Math.cos(camYaw);
-    var rx = Math.cos(camYaw), rz = -Math.sin(camYaw);
-    var vx = (fx * joy.y + rx * joy.x) * 7;
-    var vz = (fz * joy.y + rz * joy.x) * 7;
-    var nx = player.position.x + vx * dt;
-    var nz = player.position.z + vz * dt;
-    if (!nearBuilding(nx, player.position.z, 0.5)) player.position.x = nx;
-    if (!nearBuilding(player.position.x, nz, 0.5)) player.position.z = nz;
-    player.position.x = Math.max(-190, Math.min(190, player.position.x));
-    player.position.z = Math.max(-190, Math.min(190, player.position.z));
+    var vx = 0, vz = 0;
+    if (alive) {
+      var fx = -Math.sin(camYaw), fz = -Math.cos(camYaw);
+      var rx = Math.cos(camYaw), rz = -Math.sin(camYaw);
+      vx = (fx * joy.y + rx * joy.x) * 7;
+      vz = (fz * joy.y + rz * joy.x) * 7;
+      var nx = player.position.x + vx * dt;
+      var nz = player.position.z + vz * dt;
+      if (!nearBuilding(nx, player.position.z, 0.5)) player.position.x = nx;
+      if (!nearBuilding(player.position.x, nz, 0.5)) player.position.z = nz;
+      player.position.x = Math.max(-190, Math.min(190, player.position.x));
+      player.position.z = Math.max(-190, Math.min(190, player.position.z));
 
-    if (Math.abs(vx) + Math.abs(vz) > 0.1) {
-      var diff = Math.atan2(vx, vz) - player.rotation.y;
-      while (diff > Math.PI) diff -= Math.PI * 2;
-      while (diff < -Math.PI) diff += Math.PI * 2;
-      player.rotation.y += diff * Math.min(1, dt * 12);
+      var target = null;
+      if (firing) target = Math.atan2(-Math.sin(camYaw), -Math.cos(camYaw));
+      else if (Math.abs(vx) + Math.abs(vz) > 0.1) target = Math.atan2(vx, vz);
+      if (target !== null) {
+        var diff = target - player.rotation.y;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        player.rotation.y += diff * Math.min(1, dt * 12);
+      }
+      if (socket && now - lastSend > 66) {
+        lastSend = now;
+        socket.emit('move', { x: player.position.x, z: player.position.z, ry: player.rotation.y });
+      }
     }
-
-    if (socket && now - lastSend > 66) {
-      lastSend = now;
-      socket.emit('move', { x: player.position.x, z: player.position.z, ry: player.rotation.y });
-    }
+    player.visible = alive;
 
     var k = 1 - Math.pow(0.0005, dt);
     for (var id in others) {
@@ -287,4 +332,9 @@
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
   });
+
+  // लड़ाई वाली फाइल लोड करो
+  var cs = document.createElement('script');
+  cs.src = 'combat.js?v=80';
+  document.body.appendChild(cs);
 })();
