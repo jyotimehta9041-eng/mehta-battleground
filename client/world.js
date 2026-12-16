@@ -1,4 +1,4 @@
-// MEHTA BATTLEGROUND - world.js (3D दुनिया, चलना, गोली के निशान)
+// MEHTA BATTLEGROUND - world.js (3D दुनिया, चलना, ऑटो-निशाना, गोली के निशान)
 (function () {
   var canvas = document.getElementById('game');
   var joyZone = document.getElementById('joyZone');
@@ -135,20 +135,40 @@
     var m = makePlayer(p.color, p.name);
     m.position.set(p.x, 0, p.z);
     scene.add(m);
-    others[p.id] = { mesh: m, tx: p.x, tz: p.z, tr: p.ry || 0 };
+    others[p.id] = { mesh: m, tx: p.x, tz: p.z, tr: p.ry || 0, base: p.color, flash: 0 };
   }
 
-  // गोली की लकीरें
+  // ऑटो-निशाना: कैमरे की सीध के पास (लगभग 20 डिग्री) जो दुश्मन हो, गोली उसी की तरफ
+  function aimYaw() {
+    if (!player) return camYaw;
+    var fx = -Math.sin(camYaw), fz = -Math.cos(camYaw);
+    var best = null, bestAng = 0.35;
+    for (var id in others) {
+      var o = others[id];
+      if (!o.mesh.visible) continue;
+      var dx = o.tx - player.position.x;
+      var dz = o.tz - player.position.z;
+      var len = Math.hypot(dx, dz);
+      if (len < 0.5 || len > 80) continue;
+      var c = (dx * fx + dz * fz) / len;
+      var ang = Math.acos(Math.max(-1, Math.min(1, c)));
+      if (ang < bestAng) { bestAng = ang; best = o; }
+    }
+    if (best) {
+      return Math.atan2(-(best.tx - player.position.x), -(best.tz - player.position.z));
+    }
+    return camYaw;
+  }
+
+  // गोली की लकीरें (मोटी और चमकीली)
   var tracers = [];
-  var tracerMat = new THREE.LineBasicMaterial({ color: 0xffee00 });
+  var tracerMat = new THREE.MeshBasicMaterial({ color: 0xffee00, fog: false });
   function addTracer(x, z, dx, dz, len) {
-    var geo = new THREE.BufferGeometry().setFromPoints([
-      new THREE.Vector3(x, 1.4, z),
-      new THREE.Vector3(x + dx * len, 1.4, z + dz * len)
-    ]);
-    var line = new THREE.Line(geo, tracerMat);
-    scene.add(line);
-    tracers.push({ line: line, life: 0.12 });
+    var m = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, len), tracerMat);
+    m.position.set(x + dx * len / 2, 1.4, z + dz * len / 2);
+    m.rotation.y = Math.atan2(dx, dz);
+    scene.add(m);
+    tracers.push({ line: m, life: 0.2 });
   }
   function updateTracers(dt) {
     for (var i = tracers.length - 1; i >= 0; i--) {
@@ -161,9 +181,23 @@
     }
   }
 
-  // combat.js इन्हें इस्तेमाल करेगी
+  // गोली लगने का लाल निशान
+  var hitEl = document.createElement('div');
+  hitEl.style.cssText = 'position:fixed;left:50%;top:50%;margin:-40px 0 0 -40px;width:80px;' +
+    'text-align:center;color:#ff1744;font:bold 30px sans-serif;text-shadow:0 0 4px #fff;' +
+    'z-index:15;display:none;pointer-events:none;';
+  document.body.appendChild(hitEl);
+  var hitTimer = null;
+  function showHit(hp) {
+    hitEl.textContent = '✕ ' + hp;
+    hitEl.style.display = 'block';
+    clearTimeout(hitTimer);
+    hitTimer = setTimeout(function () { hitEl.style.display = 'none'; }, 350);
+  }
+
+  // combat.js इन्हें इस्तेमाल करती है (getYaw अब ऑटो-निशाने वाली दिशा देता है)
   window.mbWorld = {
-    getYaw: function () { return camYaw; },
+    getYaw: function () { return aimYaw(); },
     addTracer: addTracer,
     setFiring: function (f) { firing = f; },
     setAlive: function (a) { alive = a; if (player) player.visible = a; },
@@ -190,6 +224,7 @@
     firing = false;
     clearAll();
     joyZone.style.display = 'none';
+    hitEl.style.display = 'none';
     if (window.mbCombatHide) window.mbCombatHide();
   };
 
@@ -200,6 +235,10 @@
     });
     socket.on('playerLeft', function (id) {
       if (others[id]) { scene.remove(others[id].mesh); delete others[id]; }
+    });
+    socket.on('hpUpdate', function (d) {
+      if (d.id !== myId && others[d.id]) others[d.id].flash = 0.2;
+      if (d.by === myId) showHit(d.hp);
     });
   }
 
@@ -292,8 +331,12 @@
       player.position.z = Math.max(-190, Math.min(190, player.position.z));
 
       var target = null;
-      if (firing) target = Math.atan2(-Math.sin(camYaw), -Math.cos(camYaw));
-      else if (Math.abs(vx) + Math.abs(vz) > 0.1) target = Math.atan2(vx, vz);
+      if (firing) {
+        var a = aimYaw();
+        target = Math.atan2(-Math.sin(a), -Math.cos(a));
+      } else if (Math.abs(vx) + Math.abs(vz) > 0.1) {
+        target = Math.atan2(vx, vz);
+      }
       if (target !== null) {
         var diff = target - player.rotation.y;
         while (diff > Math.PI) diff -= Math.PI * 2;
@@ -316,13 +359,22 @@
       while (df > Math.PI) df -= Math.PI * 2;
       while (df < -Math.PI) df += Math.PI * 2;
       o.mesh.rotation.y += df * k;
+      var body = o.mesh.children[0];
+      if (o.flash > 0) {
+        o.flash -= dt;
+        body.material.color.setHex(0xffffff);
+      } else {
+        body.material.color.setHex(o.base);
+      }
     }
 
+    // कैमरा पीछे से, पर देखता है खिलाड़ी के आगे की तरफ (+ वहीं पड़ता है जहाँ गोली जाती है)
+    var cfx = -Math.sin(camYaw), cfz = -Math.cos(camYaw);
     camera.position.set(
       player.position.x + Math.sin(camYaw) * Math.cos(camPitch) * 10,
       1.5 + Math.sin(camPitch) * 10,
       player.position.z + Math.cos(camYaw) * Math.cos(camPitch) * 10);
-    camera.lookAt(player.position.x, 1.5, player.position.z);
+    camera.lookAt(player.position.x + cfx * 8, 1.5, player.position.z + cfz * 8);
     renderer.render(scene, camera);
   }
   requestAnimationFrame(loop);
