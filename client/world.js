@@ -1,4 +1,4 @@
-// MEHTA BATTLEGROUND - world.js (3D दुनिया, चलना, ऑटो-निशाना, गोली के निशान)
+// MEHTA BATTLEGROUND - world.js (3D दुनिया, चलना, ऑटो-निशाना, गोली के निशान, मिनी-मैप जुड़ा)
 (function () {
   var canvas = document.getElementById('game');
   var joyZone = document.getElementById('joyZone');
@@ -195,9 +195,10 @@
     hitTimer = setTimeout(function () { hitEl.style.display = 'none'; }, 350);
   }
 
-  // combat.js इन्हें इस्तेमाल करती है (getYaw अब ऑटो-निशाने वाली दिशा देता है)
+  // combat.js और minimap.js इन्हें इस्तेमाल करती हैं
   window.mbWorld = {
     getYaw: function () { return aimYaw(); },
+    getMap: function () { return { player: player, others: others, buildings: buildings, camYaw: camYaw, playing: playing }; },
     addTracer: addTracer,
     setFiring: function (f) { firing = f; },
     setAlive: function (a) { alive = a; if (player) player.visible = a; },
@@ -368,7 +369,7 @@
       }
     }
 
-    // कैमरा पीछे से, पर देखता है खिलाड़ी के आगे की तरफ (+ वहीं पड़ता है जहाँ गोली जाती है)
+    // कैमरा पीछे से, पर देखता है खिलाड़ी के आगे की तरफ
     var cfx = -Math.sin(camYaw), cfz = -Math.cos(camYaw);
     camera.position.set(
       player.position.x + Math.sin(camYaw) * Math.cos(camPitch) * 10,
@@ -389,4 +390,9 @@
   var cs = document.createElement('script');
   cs.src = 'combat.js?v=80';
   document.body.appendChild(cs);
+
+  // मिनी-मैप वाली फाइल लोड करो
+  var ms = document.createElement('script');
+  ms.src = 'minimap.js?v=90';
+  document.body.appendChild(ms);
 })();
