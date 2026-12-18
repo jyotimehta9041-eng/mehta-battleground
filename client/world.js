@@ -1,4 +1,4 @@
-// MEHTA BATTLEGROUND - world.js (3D दुनिया, चलना, ऑटो-निशाना, गोली के निशान, मिनी-मैप जुड़ा)
+// MEHTA BATTLEGROUND - world.js (3D दुनिया, चलना, ऑटो-निशाना, सेफ ज़ोन)
 (function () {
   var canvas = document.getElementById('game');
   var joyZone = document.getElementById('joyZone');
@@ -79,6 +79,16 @@
   scene.add(trunks);
   scene.add(leaves);
 
+  // सेफ ज़ोन की दीवार (लाल पारदर्शी बेलन, भीतर से दिखता है)
+  var zoneWall = new THREE.Mesh(
+    new THREE.CylinderGeometry(1, 1, 30, 48, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0xff2a2a, transparent: true, opacity: 0.3,
+      side: THREE.DoubleSide, fog: false, depthWrite: false }));
+  zoneWall.position.y = 15;
+  zoneWall.visible = false;
+  scene.add(zoneWall);
+  var zoneR = 150;
+
   function makeLabel(text) {
     var c = document.createElement('canvas');
     c.width = 256; c.height = 64;
@@ -138,7 +148,7 @@
     others[p.id] = { mesh: m, tx: p.x, tz: p.z, tr: p.ry || 0, base: p.color, flash: 0 };
   }
 
-  // ऑटो-निशाना: कैमरे की सीध के पास (लगभग 20 डिग्री) जो दुश्मन हो, गोली उसी की तरफ
+  // ऑटो-निशाना
   function aimYaw() {
     if (!player) return camYaw;
     var fx = -Math.sin(camYaw), fz = -Math.cos(camYaw);
@@ -160,7 +170,7 @@
     return camYaw;
   }
 
-  // गोली की लकीरें (मोटी और चमकीली)
+  // गोली की लकीरें
   var tracers = [];
   var tracerMat = new THREE.MeshBasicMaterial({ color: 0xffee00, fog: false });
   function addTracer(x, z, dx, dz, len) {
@@ -195,10 +205,45 @@
     hitTimer = setTimeout(function () { hitEl.style.display = 'none'; }, 350);
   }
 
+  // घेरे का टाइमर और चेतावनी
+  var zoneTxt = document.createElement('div');
+  zoneTxt.style.cssText = 'position:fixed;top:64px;left:50%;transform:translateX(-50%);' +
+    'color:#fff;font:bold 14px sans-serif;background:rgba(0,0,0,0.55);padding:4px 12px;' +
+    'border-radius:8px;z-index:6;display:none;pointer-events:none;white-space:nowrap;';
+  document.body.appendChild(zoneTxt);
+  var warnEl = document.createElement('div');
+  warnEl.style.cssText = 'position:fixed;top:96px;left:50%;transform:translateX(-50%);' +
+    'color:#fff;font:bold 18px sans-serif;background:rgba(229,57,53,0.85);padding:6px 14px;' +
+    'border-radius:10px;z-index:7;display:none;pointer-events:none;white-space:nowrap;';
+  warnEl.textContent = '⚠ घेरे से बाहर! वापस जाओ';
+  document.body.appendChild(warnEl);
+
+  function onZone(z) {
+    zoneR = z.r;
+    zoneWall.scale.set(z.r, 1, z.r);
+    zoneWall.visible = true;
+    var t;
+    if (z.shrinking) t = 'घेरा सिकुड़ रहा है: ' + z.left + ' सेकंड';
+    else if (z.phase === 0) t = 'घेरा शुरू होगा: ' + z.left + ' सेकंड';
+    else if (z.left > 0) t = 'अगला घेरा: ' + z.left + ' सेकंड';
+    else t = 'आखिरी घेरा';
+    zoneTxt.textContent = t;
+    zoneTxt.style.display = 'block';
+  }
+
+  function hideZoneUI() {
+    zoneWall.visible = false;
+    zoneTxt.style.display = 'none';
+    warnEl.style.display = 'none';
+  }
+
   // combat.js और minimap.js इन्हें इस्तेमाल करती हैं
   window.mbWorld = {
     getYaw: function () { return aimYaw(); },
-    getMap: function () { return { player: player, others: others, buildings: buildings, camYaw: camYaw, playing: playing }; },
+    getMap: function () {
+      return { player: player, others: others, buildings: buildings,
+               camYaw: camYaw, playing: playing, zoneR: zoneR };
+    },
     addTracer: addTracer,
     setFiring: function (f) { firing = f; },
     setAlive: function (a) { alive = a; if (player) player.visible = a; },
@@ -217,6 +262,9 @@
     alive = true;
     firing = false;
     playing = true;
+    zoneR = 150;
+    zoneWall.scale.set(150, 1, 150);
+    zoneWall.visible = true;
     joyZone.style.display = 'block';
   };
 
@@ -226,6 +274,7 @@
     clearAll();
     joyZone.style.display = 'none';
     hitEl.style.display = 'none';
+    hideZoneUI();
     if (window.mbCombatHide) window.mbCombatHide();
   };
 
@@ -241,6 +290,8 @@
       if (d.id !== myId && others[d.id]) others[d.id].flash = 0.2;
       if (d.by === myId) showHit(d.hp);
     });
+    socket.on('zone', function (z) { if (playing) onZone(z); });
+    socket.on('gameOver', function () { hideZoneUI(); });
   }
 
   // जॉयस्टिक
@@ -348,6 +399,10 @@
         lastSend = now;
         socket.emit('move', { x: player.position.x, z: player.position.z, ry: player.rotation.y });
       }
+      warnEl.style.display =
+        (Math.hypot(player.position.x, player.position.z) > zoneR) ? 'block' : 'none';
+    } else {
+      warnEl.style.display = 'none';
     }
     player.visible = alive;
 
@@ -369,7 +424,6 @@
       }
     }
 
-    // कैमरा पीछे से, पर देखता है खिलाड़ी के आगे की तरफ
     var cfx = -Math.sin(camYaw), cfz = -Math.cos(camYaw);
     camera.position.set(
       player.position.x + Math.sin(camYaw) * Math.cos(camPitch) * 10,
@@ -393,6 +447,6 @@
 
   // मिनी-मैप वाली फाइल लोड करो
   var ms = document.createElement('script');
-  ms.src = 'minimap.js?v=90';
+  ms.src = 'minimap.js?v=91';
   document.body.appendChild(ms);
 })();
