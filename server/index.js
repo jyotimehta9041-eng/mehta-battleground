@@ -19,14 +19,20 @@ const COLORS = [
 
 // ---------- हथियार के नियम ----------
 const MAX_HP = 100;
-const MAG = 30;          // एक मैगज़ीन में गोलियाँ
-const DAMAGE = 20;       // एक गोली का नुकसान
-const RANGE = 80;        // मीटर
-const FIRE_GAP = 220;    // दो गोलियों के बीच कम से कम इतने मिलीसेकंड
+const MAG = 30;
+const DAMAGE = 20;
+const RANGE = 80;
+const FIRE_GAP = 220;
 const RELOAD_MS = 1500;
-const HIT_R = 0.7;       // खिलाड़ी का आकार (गोली लगने का घेरा)
+const HIT_R = 1.2;
 
-// इमारतें (client/main.js वाली ही)
+// ---------- सेफ ज़ोन के नियम ----------
+const ZONE_START_DELAY = 20;          // सेकंड, घेरा शुरू होने से पहले
+const ZONE_RADII = [150, 100, 60, 30, 12];
+const ZONE_HOLD = 15;                 // हर चरण में रुकना (सेकंड)
+const ZONE_SHRINK = 15;               // सिकुड़ने का समय (सेकंड)
+const ZONE_DAMAGE = 5;                // घेरे के बाहर हर सेकंड
+
 const BUILDINGS = [
   { x: 20, z: -20, w: 10, d: 8 },
   { x: -25, z: -35, w: 12, d: 10 },
@@ -36,9 +42,9 @@ const BUILDINGS = [
   { x: -50, z: -10, w: 8, d: 12 }
 ];
 
-const rooms = {};          // code -> { code, hostId, started, over, players: {} }
-const roomOf = {};         // socket.id -> code
-const timers = {};         // socket.id -> reload timer
+const rooms = {};
+const roomOf = {};
+const timers = {};
 
 function makeCode() {
   let code = '';
@@ -86,7 +92,6 @@ function sendLobby(room) {
   io.to(room.code).emit('lobbyUpdate', lobbyInfo(room));
 }
 
-// खिलाड़ियों की जानकारी जो सबको भेजी जा सकती है
 function publicPlayers(room) {
   const out = {};
   for (const id in room.players) {
@@ -114,19 +119,20 @@ function addPlayer(socket, room, name) {
     id: socket.id,
     name: name,
     color: freeColor(room),
-    x: 0,
-    z: 5,
-    ry: 0,
-    hp: MAX_HP,
-    ammo: MAG,
-    alive: true,
-    reloading: false,
-    lastShot: 0
+    x: 0, z: 5, ry: 0,
+    hp: MAX_HP, ammo: MAG, alive: true, reloading: false, lastShot: 0
   };
   roomOf[socket.id] = room.code;
   socket.join(room.code);
   socket.emit('roomJoined', { id: socket.id, lobby: lobbyInfo(room) });
   sendLobby(room);
+}
+
+function stopZone(room) {
+  if (room.zoneTimer) {
+    clearInterval(room.zoneTimer);
+    room.zoneTimer = null;
+  }
 }
 
 function removePlayer(socket) {
@@ -141,6 +147,7 @@ function removePlayer(socket) {
   delete room.players[socket.id];
   const ids = Object.keys(room.players);
   if (ids.length === 0) {
+    stopZone(room);
     delete rooms[code];
     return;
   }
@@ -150,8 +157,7 @@ function removePlayer(socket) {
   checkWin(room);
 }
 
-// ---------- गोली की गणित (सिर्फ ज़मीन पर, x-z सतह) ----------
-// किरण और इमारत के डिब्बे का मेल: कितनी दूरी पर टकराई (नहीं टकराई तो Infinity)
+// ---------- गोली की गणित ----------
 function rayBox(ox, oz, dx, dz, b) {
   const minX = b.x - b.w / 2, maxX = b.x + b.w / 2;
   const minZ = b.z - b.d / 2, maxZ = b.z + b.d / 2;
@@ -196,12 +202,21 @@ function startReload(room, p) {
   }, RELOAD_MS);
 }
 
-// जीत की जाँच: जब एक या कोई भी जीवित न बचे
+function killPlayer(room, victim, byId, byName) {
+  victim.hp = 0;
+  victim.alive = false;
+  io.to(room.code).emit('hpUpdate', { id: victim.id, hp: 0, by: byId });
+  io.to(room.code).emit('playerDied', {
+    id: victim.id, name: victim.name, by: byId, byName: byName
+  });
+}
+
 function checkWin(room) {
   if (!room.started || room.over) return;
   const alive = Object.values(room.players).filter((p) => p.alive);
   if (alive.length > 1) return;
   room.over = true;
+  stopZone(room);
   const w = alive[0] || null;
   io.to(room.code).emit('gameOver', {
     winnerId: w ? w.id : null,
@@ -218,6 +233,61 @@ function checkWin(room) {
   }, 7000);
 }
 
+// ---------- सेफ ज़ोन चलाना (हर सेकंड) ----------
+function zoneState(room) {
+  const t = (Date.now() - room.zoneStart) / 1000;
+  if (t < ZONE_START_DELAY) {
+    return { r: ZONE_RADII[0], nextR: ZONE_RADII[0], phase: 0, shrinking: false,
+             left: Math.ceil(ZONE_START_DELAY - t) };
+  }
+  let tt = t - ZONE_START_DELAY;
+  const cycle = ZONE_HOLD + ZONE_SHRINK;
+  for (let i = 0; i < ZONE_RADII.length - 1; i++) {
+    if (tt < cycle) {
+      const from = ZONE_RADII[i];
+      const to = ZONE_RADII[i + 1];
+      if (tt < ZONE_HOLD) {
+        return { r: from, nextR: to, phase: i + 1, shrinking: false,
+                 left: Math.ceil(ZONE_HOLD - tt) };
+      }
+      const f = (tt - ZONE_HOLD) / ZONE_SHRINK;
+      return { r: from + (to - from) * f, nextR: to, phase: i + 1, shrinking: true,
+               left: Math.ceil(cycle - tt) };
+    }
+    tt -= cycle;
+  }
+  const last = ZONE_RADII[ZONE_RADII.length - 1];
+  return { r: last, nextR: last, phase: ZONE_RADII.length, shrinking: false, left: 0 };
+}
+
+function startZone(room) {
+  stopZone(room);
+  room.zoneStart = Date.now();
+  room.zoneTimer = setInterval(() => {
+    if (!room.started || room.over || rooms[room.code] !== room) {
+      stopZone(room);
+      return;
+    }
+    const z = zoneState(room);
+    io.to(room.code).emit('zone', {
+      r: z.r, nextR: z.nextR, phase: z.phase, shrinking: z.shrinking, left: z.left
+    });
+    for (const id in room.players) {
+      const p = room.players[id];
+      if (!p.alive) continue;
+      if (Math.hypot(p.x, p.z) > z.r) {
+        p.hp -= ZONE_DAMAGE;
+        if (p.hp <= 0) {
+          killPlayer(room, p, null, 'घेरा');
+          checkWin(room);
+        } else {
+          io.to(room.code).emit('hpUpdate', { id: p.id, hp: p.hp, by: null, zone: true });
+        }
+      }
+    }
+  }, 1000);
+}
+
 io.on('connection', (socket) => {
   console.log('Connected:', socket.id);
 
@@ -225,7 +295,10 @@ io.on('connection', (socket) => {
     if (roomOf[socket.id]) return;
     const name = cleanName(data && data.name) || 'Player';
     const code = makeCode();
-    const room = { code: code, hostId: socket.id, started: false, over: false, players: {} };
+    const room = {
+      code: code, hostId: socket.id, started: false, over: false,
+      players: {}, zoneTimer: null, zoneStart: 0
+    };
     rooms[code] = room;
     addPlayer(socket, room, name);
     console.log('Room created:', code, 'by', name);
@@ -266,6 +339,7 @@ io.on('connection', (socket) => {
       p.ry = 0;
     });
     io.to(room.code).emit('gameStarted', { players: publicPlayers(room) });
+    startZone(room);
     console.log('Game started in room', room.code);
   });
 
@@ -301,18 +375,15 @@ io.on('connection', (socket) => {
     p.lastShot = now;
     p.ammo--;
 
-    // निशाने की दिशा (कैमरा जिधर देखता है)
     const dx = -Math.sin(aim);
     const dz = -Math.cos(aim);
 
-    // सबसे पास की इमारत जो रास्ता रोके
     let wall = Infinity;
     for (const b of BUILDINGS) {
       wall = Math.min(wall, rayBox(p.x, p.z, dx, dz, b));
     }
     const maxT = Math.min(RANGE, wall);
 
-    // सबसे पास का खिलाड़ी जिसे गोली लगे
     let best = null;
     let bestT = maxT;
     for (const id in room.players) {
@@ -334,13 +405,11 @@ io.on('connection', (socket) => {
 
     if (best) {
       best.hp -= DAMAGE;
-      if (best.hp <= 0) { best.hp = 0; best.alive = false; }
-      io.to(room.code).emit('hpUpdate', { id: best.id, hp: best.hp, by: p.id });
-      if (!best.alive) {
-        io.to(room.code).emit('playerDied', {
-          id: best.id, name: best.name, by: p.id, byName: p.name
-        });
+      if (best.hp <= 0) {
+        killPlayer(room, best, p.id, p.name);
         checkWin(room);
+      } else {
+        io.to(room.code).emit('hpUpdate', { id: best.id, hp: best.hp, by: p.id });
       }
     }
 
